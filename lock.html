@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en-AU"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+<meta name="theme-color" content="#1a0f1f">
+<link rel="manifest" href="/teamvb/manifest.webmanifest">
+<title>Team VB</title>
+<style>
+:root{color-scheme:dark;--bg:#1a0f1f;--bg2:#24152b;--ink:#fff;--dim:#a99bb6;--rose:#ff8fa3;--line:#3a2742}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif;display:grid;place-items:center;padding:max(24px,env(safe-area-inset-top)) 20px 24px}
+main{width:100%;max-width:420px;text-align:center}
+h1{font:300 32px/1.1 system-ui;margin:0 0 6px} p{color:var(--dim);margin:0 0 18px}
+.err{color:var(--rose);min-height:1.5em;margin:8px 0 0}
+#pad{width:min(300px,80vw);height:min(300px,80vw);margin:4px auto 0;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px}
+.tiles a{display:flex;flex-direction:column;justify-content:center;min-height:92px;padding:14px;border-radius:16px;background:var(--bg2);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600;text-align:left}
+.tiles a span{font-weight:400;font-size:13px;color:var(--dim)}
+button.ghost{font:16px system-ui;background:transparent;color:var(--dim);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:48px;width:100%;margin-top:18px;cursor:pointer}
+[hidden]{display:none!important}
+</style></head>
+<body><main>
+<section id="vPat" hidden>
+  <h1>Team VB</h1>
+  <p id="patMsg">Draw your pattern</p>
+  <svg id="pad" viewBox="0 0 300 300" aria-label="Pattern grid"></svg>
+  <p class="err" id="patErr" role="alert"></p>
+</section>
+<section id="vMenu" hidden>
+  <h1>My apps</h1>
+  <p>Unlocked on this device.</p>
+  <nav class="tiles" id="tiles"></nav>
+  <button class="ghost" id="lockbtn" type="button">Lock now</button>
+</section>
+</main>
+<script>
+const ROOT = '/teamvb/';
+const GROUP = 'work';
+const TILES = [["me", "Briefing", "Markets and my shares", "/market-briefing/"], ["me", "Hatzing", "Europe trip", "/europe2026/"], ["me", "Games", "Rummy, chess", "/europe2026/games/"], ["work", "Team VB", "Soymates", "/teamvb/"], ["work", "GAPS", "BDF buy / not buy", "/gaps/bnb/"]];
+const $ = id => document.getElementById(id);
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const hex = s => Uint8Array.from(s.match(/../g), h => parseInt(h, 16));
+const q = new URLSearchParams(location.search);
+const next = (q.get('next') || '').startsWith('/') && !q.get('next').includes('lock.html') ? q.get('next') : null;
+
+function db() {
+  return new Promise((res, rej) => { const r = indexedDB.open('sam-shell', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function st(op, name, v) {
+  const d = await db();
+  return new Promise((res, rej) => { const t = d.transaction('k', op === 'get' ? 'readonly' : 'readwrite').objectStore('k');
+    const r = op === 'get' ? t.get(name) : op === 'put' ? t.put(v, name) : t.delete(name);
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+}
+async function worker() {
+  await navigator.serviceWorker.register(ROOT + 'service-worker.js', { scope: ROOT });
+  await navigator.serviceWorker.ready;
+  if (!navigator.serviceWorker.controller) await new Promise(r => {
+    navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }); setTimeout(r, 3000); });
+}
+function view(v) { ['vPat', 'vMenu'].forEach(x => $(x).hidden = x !== v); }
+async function menu() {
+  const nav = $('tiles'); nav.textContent = '';
+  for (const [g, name, sub, href] of TILES) {
+    if (!(await st('get', 'ck-' + g))) continue;   // only apps this device has unlocked
+    const a = document.createElement('a'); a.href = href; a.textContent = name;
+    const s = document.createElement('span'); s.textContent = sub; a.appendChild(s); nav.appendChild(a);
+  }
+  view('vMenu');
+}
+async function openNext() { await worker().catch(() => {}); if (next) location.replace(next); else menu(); }
+
+// ---- pattern pad (3x3, like the Samsung lock screen) ----
+const pad = $('pad'), NS = 'http://www.w3.org/2000/svg', pts = [];
+for (let i = 0; i < 9; i++) { const c = document.createElementNS(NS, 'circle');
+  c.setAttribute('cx', 50 + (i % 3) * 100); c.setAttribute('cy', 50 + Math.floor(i / 3) * 100); c.setAttribute('r', 12);
+  c.setAttribute('fill', '#a99bb6'); pad.appendChild(c); pts.push(c); }
+const line = document.createElementNS(NS, 'polyline');
+line.setAttribute('fill', 'none'); line.setAttribute('stroke', '#ff8fa3'); line.setAttribute('stroke-width', 8);
+line.setAttribute('stroke-linecap', 'round'); line.setAttribute('stroke-linejoin', 'round'); pad.prepend(line);
+let seq = [], drawing = false;
+function xy(e) { const r = pad.getBoundingClientRect(); return [(e.clientX - r.left) * 300 / r.width, (e.clientY - r.top) * 300 / r.height]; }
+function hit(x, y) { for (let i = 0; i < 9; i++) { const cx = 50 + (i % 3) * 100, cy = 50 + Math.floor(i / 3) * 100;
+  if ((x - cx) ** 2 + (y - cy) ** 2 < 38 ** 2) return i; } return -1; }
+function add(i) { if (i < 0 || seq.includes(i)) return;
+  const last = seq[seq.length - 1];
+  if (last !== undefined) { const mid = (last + i) / 2;   // passing over a middle dot picks it up, like Android
+    if (Number.isInteger(mid) && (last % 3 + i % 3) % 2 === 0 && (Math.floor(last / 3) + Math.floor(i / 3)) % 2 === 0 && !seq.includes(mid)) seq.push(mid); }
+  seq.push(i); if (navigator.vibrate) navigator.vibrate(8); paint(); }
+function paint(x, y) { pts.forEach((c, i) => { c.setAttribute('fill', seq.includes(i) ? '#ff8fa3' : '#a99bb6'); c.setAttribute('r', seq.includes(i) ? 16 : 12); });
+  const p = seq.map(i => `${50 + (i % 3) * 100},${50 + Math.floor(i / 3) * 100}`); if (x !== undefined && drawing) p.push(`${x},${y}`);
+  line.setAttribute('points', p.join(' ')); }
+pad.addEventListener('pointerdown', e => { e.preventDefault(); pad.setPointerCapture(e.pointerId); drawing = true; seq = []; $('patErr').textContent = ''; const [x, y] = xy(e); add(hit(x, y)); paint(x, y); });
+pad.addEventListener('pointermove', e => { if (!drawing) return; const [x, y] = xy(e); add(hit(x, y)); paint(x, y); });
+pad.addEventListener('pointerup', () => { if (!drawing) return; drawing = false; paint(); const s = seq.slice(); setTimeout(() => { seq = []; paint(); }, 250); if (s.length) tryPattern(s); });
+
+let busy = false;
+async function tryPattern(s) {
+  if (busy) return; busy = true; $('patMsg').textContent = 'Checking...';
+  try {
+    const lock = await (await fetch(ROOT + 'lock.json', { cache: 'no-cache' })).json();
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode('pattern:' + s.join('-')), 'PBKDF2', false, ['deriveKey']);
+    let got = null;
+    for (const e of lock.entries) {
+      const kek = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: hex(e.salt), iterations: lock.iter, hash: 'SHA-256' },
+        base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      try {
+        const keys = {};
+        for (const [g, wb] of Object.entries(e.wrapped)) { const w = b64(wb);
+          keys[g] = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: w.slice(0, 12) }, kek, w.slice(12)); }
+        got = keys; break;
+      } catch {}
+    }
+    if (!got || !got[GROUP]) throw new Error('wrong');
+    for (const [g, raw] of Object.entries(got))
+      await st('put', 'ck-' + g, await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']));
+    await openNext();
+  } catch (x) {
+    $('patErr').textContent = 'Wrong pattern. Try again.';
+  } finally { busy = false; $('patMsg').textContent = 'Draw your pattern'; }
+}
+$('lockbtn').addEventListener('click', async () => { for (const g of ['me', 'work']) await st('del', 'ck-' + g); view('vPat'); });
+
+(async () => {
+  for (const old of ['pat', 'ck', 'tries', 'at']) await st('del', old).catch(() => {});   // left from the password version
+  if (q.has('relock')) await st('del', 'ck-' + GROUP);
+  if (await st('get', 'ck-' + GROUP)) {
+    // came back from a page with no unlock helper running: start it, and show the menu rather than loop
+    if (q.has('stub')) { await worker().catch(() => {}); if (!navigator.serviceWorker || !navigator.serviceWorker.controller) return menu(); }
+    return openNext();
+  }
+  view('vPat');
+})();
+</script>
+</body></html>
